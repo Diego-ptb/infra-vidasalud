@@ -93,6 +93,7 @@ services:
       MS_AUDIT_URL: http://appointments:8081
       MS_NOTIFICATIONS_URL: http://notifications:8091
       MS_MQ_URL: http://rabbit-admin:8090
+      MS_KAFKA_URL: http://kafka-svc:8092
     depends_on:
       - appointments
       - catalog
@@ -117,6 +118,8 @@ services:
       # Este servicio no habla AMQP: anuncia los hechos por HTTP al
       # microservicio de mensajeria, que es quien los convierte en mensajes.
       MS_MQ_URL: http://rabbit-admin:8090
+      # Tampoco habla Kafka: anuncia los hechos al servicio de streaming.
+      MS_KAFKA_URL: http://kafka-svc:8092
     restart: unless-stopped
     networks: [vidasalud]
 
@@ -176,10 +179,35 @@ services:
     restart: unless-stopped
     networks: [vidasalud]
 
+  # El UNICO servicio que habla Kafka. Se hace cargo de la topologia (dos
+  # topicos con 3 particiones y 3 replicas, mas sus DLT), publica los eventos
+  # y consume con dos grupos independientes: reporteria y auditoria.
+  #
+  # Igual que el de mensajeria, al consumir no ejecuta logica de negocio:
+  # llama por HTTP al duenio de esos datos.
+  #
+  # No lleva depends_on de los brokers porque viven en kafka/compose.yml. Si
+  # Kafka aun no esta arriba, el cliente reintenta la conexion solo.
+  kafka-svc:
+    build: ${REPOS_PATH:-../..}/ms-vidasalud-kafka
+    container_name: vidasalud-kafka
+    expose:
+      - "8092"
+    environment:
+      INTERNAL_KEY: ${INTERNAL_KEY}
+      KAFKA_BOOTSTRAP: kafka1:29092,kafka2:29092,kafka3:29092
+      MS_APPOINTMENTS_URL: http://appointments:8081
+      JAVA_TOOL_OPTIONS: -XX:MaxRAMPercentage=35
+    restart: unless-stopped
+    networks: [vidasalud]
+
 volumes:
   rabbit1-data:
   rabbit2-data:
 
 networks:
   vidasalud:
+    # Nombre fijo para que kafka/compose.yml pueda engancharse a la misma red
+    # y el microservicio de streaming alcance a los brokers por su nombre.
+    name: vidasalud-stack
     driver: bridge
