@@ -7,6 +7,10 @@
 # apagarlo por separado: son 7 contenedores con mucha memoria, y durante el
 # desarrollo del dominio no hacen falta.
 #
+# Todos los servicios llevan restart: unless-stopped. Sin eso, al reiniciar la
+# instancia el broker no vuelve solo y hay que levantarlo a mano: justo lo que
+# no quieres descubrir el dia de una demostracion.
+#
 # Los topicos NO se crean aqui. Los declara ms-vidasalud-kafka como beans al
 # arrancar, igual que el microservicio de mensajeria declara las colas. El
 # script crear-topicos.sh queda como alternativa manual.
@@ -23,6 +27,7 @@ services:
       # eso son 6 GB solo de JVMs, que no caben junto al resto del sistema.
       KAFKA_HEAP_OPTS: -Xmx256M -Xms128M
       ZOOKEEPER_SERVERS: zk1:2888:3888;zk2:2888:3888;zk3:2888:3888
+    restart: unless-stopped
     networks: [kafka]
 
   zk2:
@@ -36,6 +41,7 @@ services:
       # eso son 6 GB solo de JVMs, que no caben junto al resto del sistema.
       KAFKA_HEAP_OPTS: -Xmx256M -Xms128M
       ZOOKEEPER_SERVERS: zk1:2888:3888;zk2:2888:3888;zk3:2888:3888
+    restart: unless-stopped
     networks: [kafka]
 
   zk3:
@@ -49,6 +55,7 @@ services:
       # eso son 6 GB solo de JVMs, que no caben junto al resto del sistema.
       KAFKA_HEAP_OPTS: -Xmx256M -Xms128M
       ZOOKEEPER_SERVERS: zk1:2888:3888;zk2:2888:3888;zk3:2888:3888
+    restart: unless-stopped
     networks: [kafka]
 
   kafka1:
@@ -72,6 +79,7 @@ services:
       # de uno. Con 1 bastaria el lider y se podria perder.
       KAFKA_MIN_INSYNC_REPLICAS: 2
       KAFKA_HEAP_OPTS: -Xmx512M -Xms256M
+    restart: unless-stopped
     networks: [kafka]
 
   kafka2:
@@ -95,6 +103,7 @@ services:
       # de uno. Con 1 bastaria el lider y se podria perder.
       KAFKA_MIN_INSYNC_REPLICAS: 2
       KAFKA_HEAP_OPTS: -Xmx512M -Xms256M
+    restart: unless-stopped
     networks: [kafka]
 
   kafka3:
@@ -118,6 +127,7 @@ services:
       # de uno. Con 1 bastaria el lider y se podria perder.
       KAFKA_MIN_INSYNC_REPLICAS: 2
       KAFKA_HEAP_OPTS: -Xmx512M -Xms256M
+    restart: unless-stopped
     networks: [kafka]
 
   kafka-ui:
@@ -130,6 +140,7 @@ services:
       KAFKA_CLUSTERS_0_NAME: vidasalud
       KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka1:29092,kafka2:29092,kafka3:29092
       DYNAMIC_CONFIG_ENABLED: "true"
+    restart: unless-stopped
     networks: [kafka]
 
 networks:
