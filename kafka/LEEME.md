@@ -1,21 +1,23 @@
 # Plataforma de streaming de VidaSalud
 
-3 Zookeeper + 3 brokers Kafka + Kafka UI, definidos en [`compose.yml`](compose.yml).
-
-Va en un compose aparte del de las aplicaciones para poder levantarlo y apagarlo por
-separado: son 7 contenedores con bastante memoria y, mientras se trabaja en el dominio,
-no hacen falta.
+3 Zookeeper + 3 brokers Kafka + Kafka UI en su propia instancia, `ec2-kafka`, definidos
+en [`compose.yml`](compose.yml).
 
 ## Levantar
 
-El orden importa: el compose de Kafka se engancha a la red que crea el de aplicaciones.
-
 ```bash
-cd infra/apps
-docker compose up -d          # crea la red vidasalud-stack
-cd ../kafka
+cd infra/kafka
+echo "KAFKA_HOST=$(hostname -I | awk '{print $1}')" > .env
 docker compose up -d
 ```
+
+**`KAFKA_HOST` es obligatorio y es el detalle que más confunde de Kafka.** Cada broker
+*anuncia* una dirección a sus clientes, y el cliente se reconecta a la que le anuncien,
+no a la que usó para el primer contacto.
+
+Si queda en `localhost`, un microservicio de `ec2-apps` conecta al 9092, recibe *"usa
+localhost:9092"* y desde ahí se habla a sí mismo: conecta, pero después no encuentra
+ningún broker. Por eso el compose se niega a arrancar sin esa variable.
 
 ## Comprobar
 
@@ -53,12 +55,8 @@ solo de JVMs, que no caben junto a los demás servicios. En el compose están ac
 | Zookeeper (×3) | 256 MB |
 | Broker (×3) | 512 MB |
 
-Aun así, **el sistema completo no cabe en una `t3.medium` de 4 GB**: son 7 contenedores
-de aplicaciones más 7 de streaming. Opciones:
-
-- Levantar Kafka en una EC2 aparte, como propone el caso (`ec2-kafka`)
-- Usar una instancia mayor
-- Para la demostración, apagar RabbitMQ mientras se muestra Kafka y al revés
+Con esos límites, los 7 contenedores caben en una `t3.medium`. Si va justa, añade 2 GB
+de swap.
 
 ## Por qué 3 particiones y 3 réplicas
 
@@ -81,8 +79,10 @@ Los brokers están configurados con `min.insync.replicas=2` y el productor con
 | kafka3 | 29092 | 9094 |
 | Kafka UI | 8080 | 8090 |
 
-Los servicios de la red usan los puertos **internos** (`kafka1:29092`). Los externos
-solo sirven para conectarse desde fuera de Docker.
+Los brokers se hablan entre sí por los puertos **internos** (`kafka1:29092`), porque
+están en el mismo host. Los **externos** (9092-9094) son los que usa
+`ms-vidasalud-kafka` desde `ec2-apps`, y por eso el Security Group debe permitirlos
+desde el grupo de seguridad de esa instancia.
 
 > En la nube, abre el **8090** solo durante la demostración y restringido a tu IP.
 > Kafka UI tiene `DYNAMIC_CONFIG_ENABLED` activado: quien llegue puede administrar el

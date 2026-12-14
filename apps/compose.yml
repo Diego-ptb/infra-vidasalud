@@ -1,72 +1,24 @@
-# Stack completo de VidaSalud: cluster RabbitMQ de 2 nodos + BFF + los cuatro
-# microservicios de dominio.
+# EC2 "ec2-apps": BFF + los cinco microservicios.
 #
 # Uso:   docker compose up -d --build
-#        ../mq/unir-cluster.sh        (una sola vez, tras el primer arranque)
+#
+# RabbitMQ vive en ec2-mq y Kafka en ec2-kafka, cada uno con su propio
+# compose. Esta instancia solo corre software propio.
+#
+# Como los brokers estan en OTRAS maquinas, no se los alcanza por nombre de
+# contenedor: Docker solo resuelve nombres dentro de un mismo host. Por eso
+# MQ_HOST y KAFKA_HOST llevan las IP PRIVADAS de esas instancias, que se
+# definen en el .env.
 #
 # Los repositorios de codigo se clonan aparte. REPOS_PATH indica donde estan:
 #   - en tu PC, son hermanos de infra/   -> no hace falta definirlo
 #   - en la EC2, en /home/ec2-user       -> REPOS_PATH=/home/ec2-user en el .env
 #
 # Solo el BFF publica puerto al exterior (8080). Los microservicios usan
-# "expose": se ven entre contenedores y no desde internet. Los puertos de
-# RabbitMQ se publican para poder mostrar la consola en la presentacion.
+# "expose": se ven entre contenedores y no desde internet.
 services:
 
   # ---------------------------------------------------------------- mensajeria
-
-  rabbit1:
-    image: rabbitmq:3.13-management
-    container_name: rabbit1
-    hostname: rabbit1
-    environment:
-      # La cookie de Erlang tiene que ser identica en los dos nodos: es lo que
-      # les permite reconocerse como parte del mismo cluster.
-      RABBITMQ_ERLANG_COOKIE: ${ERLANG_COOKIE:-vidasalud-cookie}
-      RABBITMQ_DEFAULT_USER: ${RABBIT_USER:-admin}
-      RABBITMQ_DEFAULT_PASS: ${RABBIT_PASS:-admin}
-    ports:
-      - "5672:5672"
-      - "15672:15672"
-    volumes:
-      - rabbit1-data:/var/lib/rabbitmq
-      - ../mq/definitions.json:/etc/rabbitmq/definitions.json:ro
-      - ../mq/rabbitmq.conf:/etc/rabbitmq/rabbitmq.conf:ro
-    healthcheck:
-      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
-      interval: 10s
-      timeout: 5s
-      retries: 10
-      start_period: 40s
-    restart: unless-stopped
-    networks: [vidasalud]
-
-  rabbit2:
-    image: rabbitmq:3.13-management
-    container_name: rabbit2
-    hostname: rabbit2
-    environment:
-      RABBITMQ_ERLANG_COOKIE: ${ERLANG_COOKIE:-vidasalud-cookie}
-      RABBITMQ_DEFAULT_USER: ${RABBIT_USER:-admin}
-      RABBITMQ_DEFAULT_PASS: ${RABBIT_PASS:-admin}
-    ports:
-      - "5673:5672"
-      - "15673:15672"
-    volumes:
-      - rabbit2-data:/var/lib/rabbitmq
-    healthcheck:
-      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
-      interval: 10s
-      timeout: 5s
-      retries: 10
-      start_period: 40s
-    depends_on:
-      - rabbit1
-    restart: unless-stopped
-    networks: [vidasalud]
-    # La union al cluster la hace ../mq/unir-cluster.sh, no el compose:
-    # "depends_on" asegura el orden de arranque del contenedor, no que Erlang
-    # este listo para aceptar la conexion del otro nodo.
 
   # --------------------------------------------------------------------- borde
 
@@ -163,19 +115,18 @@ services:
       - "8090"
     environment:
       INTERNAL_KEY: ${INTERNAL_KEY}
-      RABBIT_HOST: rabbit1
+      # Los dos nodos del cluster, en ec2-mq. Si el primero no responde, el
+      # cliente usa el segundo sin que haya que tocar nada.
+      RABBIT_HOST: ${MQ_HOST}
       RABBIT_PORT: 5672
-      RABBIT_MANAGEMENT_URL: http://rabbit1:15672
-      RABBIT_ADDRESSES: rabbit1:5672,rabbit2:5672
+      RABBIT_MANAGEMENT_URL: http://${MQ_HOST}:15672
+      RABBIT_ADDRESSES: ${MQ_HOST}:5672,${MQ_HOST}:5673
       RABBIT_USER: ${RABBIT_USER:-admin}
       RABBIT_PASS: ${RABBIT_PASS:-admin}
       # Destinos del trabajo que llega por las colas.
       MS_APPOINTMENTS_URL: http://appointments:8081
       MS_CATALOG_URL: http://catalog:8082
       MS_NOTIFICATIONS_URL: http://notifications:8091
-    depends_on:
-      rabbit1:
-        condition: service_healthy
     restart: unless-stopped
     networks: [vidasalud]
 
@@ -195,19 +146,14 @@ services:
       - "8092"
     environment:
       INTERNAL_KEY: ${INTERNAL_KEY}
-      KAFKA_BOOTSTRAP: kafka1:29092,kafka2:29092,kafka3:29092
+      # Los tres brokers, en ec2-kafka, por sus puertos externos. Es una lista
+      # de arranque: el cliente se conecta a uno y descubre el resto.
+      KAFKA_BOOTSTRAP: ${KAFKA_HOST}:9092,${KAFKA_HOST}:9093,${KAFKA_HOST}:9094
       MS_APPOINTMENTS_URL: http://appointments:8081
       JAVA_TOOL_OPTIONS: -XX:MaxRAMPercentage=35
     restart: unless-stopped
     networks: [vidasalud]
 
-volumes:
-  rabbit1-data:
-  rabbit2-data:
-
 networks:
   vidasalud:
-    # Nombre fijo para que kafka/compose.yml pueda engancharse a la misma red
-    # y el microservicio de streaming alcance a los brokers por su nombre.
-    name: vidasalud-stack
     driver: bridge

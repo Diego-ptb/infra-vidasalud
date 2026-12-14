@@ -1,0 +1,75 @@
+# EC2 "ec2-mq": cluster RabbitMQ de 2 nodos con Management UI.
+#
+# Uso:   docker compose up -d
+#        ./unir-cluster.sh        (una sola vez, tras el primer arranque)
+#
+# Va en su propia instancia, separado de las aplicaciones y de Kafka. Los
+# microservicios se conectan desde ec2-apps por la IP privada de esta maquina,
+# no por nombre de contenedor: Docker solo resuelve nombres dentro de un mismo
+# host.
+#
+# Por eso los puertos 5672 y 5673 se publican: no es para exponerlos a
+# internet, sino para que ec2-apps los alcance. El Security Group debe
+# permitirlos SOLO desde el grupo de seguridad de ec2-apps.
+services:
+
+  rabbit1:
+    image: rabbitmq:3.13-management
+    container_name: rabbit1
+    hostname: rabbit1
+    environment:
+      # La cookie de Erlang tiene que ser identica en los dos nodos: es lo que
+      # les permite reconocerse como parte del mismo cluster.
+      RABBITMQ_ERLANG_COOKIE: ${ERLANG_COOKIE:-vidasalud-cookie}
+      RABBITMQ_DEFAULT_USER: ${RABBIT_USER:-admin}
+      RABBITMQ_DEFAULT_PASS: ${RABBIT_PASS:-admin}
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    volumes:
+      - rabbit1-data:/var/lib/rabbitmq
+      - ./definitions.json:/etc/rabbitmq/definitions.json:ro
+      - ./rabbitmq.conf:/etc/rabbitmq/rabbitmq.conf:ro
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 40s
+    restart: unless-stopped
+    networks: [mq]
+
+  rabbit2:
+    image: rabbitmq:3.13-management
+    container_name: rabbit2
+    hostname: rabbit2
+    environment:
+      RABBITMQ_ERLANG_COOKIE: ${ERLANG_COOKIE:-vidasalud-cookie}
+      RABBITMQ_DEFAULT_USER: ${RABBIT_USER:-admin}
+      RABBITMQ_DEFAULT_PASS: ${RABBIT_PASS:-admin}
+    ports:
+      - "5673:5672"
+      - "15673:15672"
+    volumes:
+      - rabbit2-data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 40s
+    depends_on:
+      - rabbit1
+    restart: unless-stopped
+    networks: [mq]
+    # La union al cluster la hace ./unir-cluster.sh, no el compose:
+    # "depends_on" asegura el orden de arranque del contenedor, no que Erlang
+    # este listo para aceptar la conexion del otro nodo.
+
+volumes:
+  rabbit1-data:
+  rabbit2-data:
+
+networks:
+  mq:
+    driver: bridge

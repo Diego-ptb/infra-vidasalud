@@ -1,11 +1,15 @@
-# Plataforma de streaming: 3 Zookeeper + 3 brokers Kafka + Kafka UI.
+# EC2 "ec2-kafka": 3 Zookeeper + 3 brokers Kafka + Kafka UI.
 #
-# Uso:   docker compose -f ../apps/compose.yml up -d     (crea la red)
-#        docker compose up -d                            (este archivo)
+# Uso:   KAFKA_HOST=<ip-privada-de-esta-maquina> docker compose up -d
+#        (o define KAFKA_HOST en un .env junto a este archivo)
 #
-# Va en un compose aparte del de las aplicaciones para poder levantarlo y
-# apagarlo por separado: son 7 contenedores con mucha memoria, y durante el
-# desarrollo del dominio no hacen falta.
+# KAFKA_HOST es obligatorio y es el detalle que mas confunde de Kafka: cada
+# broker ANUNCIA una direccion a sus clientes, y el cliente se reconecta a la
+# que le anuncien, no a la que uso para el primer contacto.
+#
+# Si se deja en localhost, un microservicio en ec2-apps conecta al puerto 9092,
+# recibe "usa localhost:9092" y a partir de ahi se habla a si mismo. El sintoma
+# es un cliente que conecta y despues no encuentra ningun broker.
 #
 # Todos los servicios llevan restart: unless-stopped. Sin eso, al reiniciar la
 # instancia el broker no vuelve solo y hay que levantarlo a mano: justo lo que
@@ -68,7 +72,9 @@ services:
       KAFKA_BROKER_ID: 1
       KAFKA_ZOOKEEPER_CONNECT: zk1:2181,zk2:2181,zk3:2181
       KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNAL:PLAINTEXT,EXTERNAL:PLAINTEXT
-      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka1:29092,EXTERNAL://${KAFKA_HOST:-localhost}:9092
+      # INTERNAL lo usan los brokers entre si, dentro de este host.
+      # EXTERNAL es lo que se anuncia a los clientes de ec2-apps.
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka1:29092,EXTERNAL://${KAFKA_HOST:?define KAFKA_HOST con la IP privada de esta instancia}:9092
       KAFKA_LISTENERS: INTERNAL://0.0.0.0:29092,EXTERNAL://0.0.0.0:9092
       KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
       KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 3
@@ -92,7 +98,7 @@ services:
       KAFKA_BROKER_ID: 2
       KAFKA_ZOOKEEPER_CONNECT: zk1:2181,zk2:2181,zk3:2181
       KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNAL:PLAINTEXT,EXTERNAL:PLAINTEXT
-      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka2:29092,EXTERNAL://${KAFKA_HOST:-localhost}:9093
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka2:29092,EXTERNAL://${KAFKA_HOST:?define KAFKA_HOST con la IP privada de esta instancia}:9093
       KAFKA_LISTENERS: INTERNAL://0.0.0.0:29092,EXTERNAL://0.0.0.0:9093
       KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
       KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 3
@@ -116,7 +122,7 @@ services:
       KAFKA_BROKER_ID: 3
       KAFKA_ZOOKEEPER_CONNECT: zk1:2181,zk2:2181,zk3:2181
       KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNAL:PLAINTEXT,EXTERNAL:PLAINTEXT
-      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka3:29092,EXTERNAL://${KAFKA_HOST:-localhost}:9094
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka3:29092,EXTERNAL://${KAFKA_HOST:?define KAFKA_HOST con la IP privada de esta instancia}:9094
       KAFKA_LISTENERS: INTERNAL://0.0.0.0:29092,EXTERNAL://0.0.0.0:9094
       KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
       KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 3
@@ -145,7 +151,4 @@ services:
 
 networks:
   kafka:
-    # Misma red que apps/compose.yml: el microservicio de streaming necesita
-    # alcanzar a los brokers por su nombre de contenedor.
-    name: vidasalud-stack
-    external: true
+    driver: bridge
